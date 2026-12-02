@@ -1,4 +1,5 @@
 import { Suspense, lazy, useState } from "react";
+import { Analytics } from "@vercel/analytics/react";
 import { Loader2 } from "lucide-react";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { Footer } from "./components/Footer";
@@ -113,6 +114,7 @@ export default function App() {
     <ErrorBoundary>
       <AuthProvider>
         <AppShell />
+        <Analytics />
       </AuthProvider>
     </ErrorBoundary>
   );
