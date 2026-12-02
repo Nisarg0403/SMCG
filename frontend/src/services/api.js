@@ -28,13 +28,16 @@ function extractErrorMessage(error, fallback) {
   return error?.message || fallback;
 }
 
-export async function generateCaptions({
-  description,
-  imageFile,
-  videoFile,
-  platforms,
-  personalization = {},
-}) {
+export async function generateCaptions(
+  {
+    description,
+    imageFile,
+    videoFile,
+    platforms,
+    personalization = {},
+  },
+  accessToken = null
+) {
   const formData = new FormData();
 
   if (description && description.trim()) {
@@ -65,7 +68,10 @@ export async function generateCaptions({
 
   try {
     const response = await apiClient.post("/api/generate", formData, {
-      headers: { "Content-Type": "multipart/form-data" },
+      headers: {
+        "Content-Type": "multipart/form-data",
+        ...authHeaders(accessToken),
+      },
     });
     return response.data;
   } catch (error) {

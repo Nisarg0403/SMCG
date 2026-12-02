@@ -107,7 +107,7 @@ export default function Dashboard({ onNavigate }) {
           {/* Recent Generations */}
           <div className="rounded-2xl border border-surface-border bg-surface-card p-5 space-y-4">
             <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold text-white">Recent Generations</h2>
+              <h2 className="text-base font-semibold text-white">Recent Saved Generations</h2>
               <button
                 type="button"
                 onClick={() => onNavigate("history")}

@@ -208,7 +208,7 @@ export default function Home({ initialDescription = "", onRequireAuth }) {
     setSaveError("");
 
     try {
-      const data = await generateCaptions(buildRequestPayload());
+      const data = await generateCaptions(buildRequestPayload(), accessToken);
       setResultsData(data);
     } catch (error) {
       setApiError(error.message || "Failed to generate captions.");
@@ -227,7 +227,7 @@ export default function Home({ initialDescription = "", onRequireAuth }) {
     setSaveError("");
 
     try {
-      const data = await generateCaptions(buildRequestPayload());
+      const data = await generateCaptions(buildRequestPayload(), accessToken);
       setResultsData(data);
     } catch (error) {
       setApiError(error.message || "Failed to regenerate captions.");
@@ -244,7 +244,7 @@ export default function Home({ initialDescription = "", onRequireAuth }) {
     setSaveError("");
 
     try {
-      const data = await generateCaptions(buildRequestPayload([platformId]));
+      const data = await generateCaptions(buildRequestPayload([platformId]), accessToken);
       if (data?.results?.[platformId]) {
         setResultsData((prev) => {
           if (!prev) return data;
