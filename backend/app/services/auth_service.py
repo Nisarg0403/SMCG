@@ -59,7 +59,10 @@ class SupabaseAuthService:
                 headers={"WWW-Authenticate": "Bearer"},
             ) from exc
 
-        claims = getattr(claims_response, "claims", None)
+        if isinstance(claims_response, dict):
+            claims = claims_response.get("claims")
+        else:
+            claims = getattr(claims_response, "claims", None)
         if not claims or not isinstance(claims, dict):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,

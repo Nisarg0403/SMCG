@@ -285,6 +285,22 @@ def test_protected_routes_require_auth(client: TestClient):
     ).status_code == 401
 
 
+def test_auth_service_accepts_typeddict_claims_response():
+    mock_client = MagicMock()
+    mock_client.auth.get_claims.return_value = {
+        "claims": {"sub": "user-xyz", "email": "user@example.com"},
+        "headers": {"alg": "ES256"},
+        "signature": b"sig",
+    }
+    auth_svc = SupabaseAuthService(
+        settings=Settings(SUPABASE_URL="https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY="pk"),
+        client=mock_client,
+    )
+    user = auth_svc.verify_access_token("valid.jwt.token")
+    assert user.user_id == "user-xyz"
+    assert user.email == "user@example.com"
+
+
 def test_auth_service_rejects_expired_or_invalid_token():
     mock_client = MagicMock()
     mock_client.auth.get_claims.side_effect = ValueError("JWT expired")
