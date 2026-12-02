@@ -36,6 +36,16 @@ class Settings(BaseSettings):
     DAILY_GUEST_IP_LIMIT: int = 15
     RATE_LIMIT_PER_MINUTE: int = 20
 
+    # Custom Email System & Supabase Send Email Hook
+    SEND_EMAIL_HOOK_SECRET: str = ""
+    SMTP_HOST: str = "smtp.gmail.com"
+    SMTP_PORT: int = 587
+    SMTP_USER: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM_EMAIL: str = ""
+    RESEND_API_KEY: str = ""
+    RESEND_FROM_EMAIL: str = ""
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
