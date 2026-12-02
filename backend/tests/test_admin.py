@@ -178,6 +178,7 @@ def test_admin_service_aggregates_actual_costs_without_fabricating():
         supabase_service=mock_supa,
         posthog_service=mock_posthog,
     )
+    admin_svc._get_usd_to_inr_rate = MagicMock(return_value=(84.0, "live"))
     admin_svc._fetch_usage_logs = MagicMock(
         return_value=[
             {

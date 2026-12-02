@@ -1,8 +1,11 @@
 import logging
+import time
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any, Optional
+
+import httpx
 
 from app.core.config import Settings, get_settings
 from app.services.posthog_service import PostHogService
@@ -10,6 +13,9 @@ from app.services.supabase_service import SupabaseService
 from app.services.video_service import FFmpegUnavailableError, get_ffmpeg_binary
 
 logger = logging.getLogger(__name__)
+
+_fx_cache: dict[str, Any] = {"rate": None, "fetched_at": 0.0}
+FX_CACHE_TTL_SECONDS = 6 * 3600
 
 
 def resolve_date_range(
@@ -55,9 +61,28 @@ class AdminService:
         self.supabase_service = supabase_service or SupabaseService(settings=self.settings)
         self.posthog_service = posthog_service or PostHogService(settings=self.settings)
 
+    def _get_usd_to_inr_rate(self) -> tuple[float, str]:
+        """Fetch live USD->INR exchange rate (cached 6h) with configured fallback."""
+        now = time.monotonic()
+        if _fx_cache["rate"] is not None and (now - _fx_cache["fetched_at"]) < FX_CACHE_TTL_SECONDS:
+            return float(_fx_cache["rate"]), "live"
+        try:
+            resp = httpx.get("https://open.er-api.com/v6/latest/USD", timeout=4.0)
+            if resp.status_code == 200:
+                inr = (resp.json().get("rates") or {}).get("INR")
+                if inr is not None:
+                    rate = round(float(inr), 4)
+                    _fx_cache["rate"] = rate
+                    _fx_cache["fetched_at"] = now
+                    return rate, "live"
+        except Exception as exc:
+            logger.debug("Live FX lookup failed, using fallback: %s", type(exc).__name__)
+        return self.settings.USD_TO_INR_RATE, "configured_fallback"
+
     def _fetch_usage_logs(self, start_dt: datetime, end_dt: datetime) -> list[dict[str, Any]]:
         if not self.supabase_service.check_configured():
             return []
+        ai_rows: list[dict[str, Any]] = []
         try:
             client = self.supabase_service._get_client()
             res = (
@@ -69,10 +94,51 @@ class AdminService:
                 .limit(5000)
                 .execute()
             )
-            return getattr(res, "data", None) or []
+            ai_rows = getattr(res, "data", None) or []
         except Exception as exc:
             logger.warning("Failed to query ai_usage_logs: %s", type(exc).__name__)
-            return []
+
+        # Include historical generation_usage rows predating ai_usage_logs without double-counting
+        try:
+            client = self.supabase_service._get_client()
+            cutoff = ai_rows[-1]["created_at"] if ai_rows else end_dt.isoformat()
+            q = (
+                client.table("generation_usage")
+                .select("*")
+                .gte("created_at", start_dt.isoformat())
+                .order("created_at", desc=True)
+                .limit(5000)
+            )
+            if ai_rows:
+                q = q.lt("created_at", cutoff)
+            else:
+                q = q.lte("created_at", cutoff)
+            gen_res = q.execute()
+            for r in getattr(gen_res, "data", None) or []:
+                ai_rows.append(
+                    {
+                        "id": r.get("id"),
+                        "user_id": r.get("user_id"),
+                        "model_name": r.get("model_name"),
+                        "provider": r.get("provider") or "openrouter",
+                        "input_type": r.get("input_mode") or "text",
+                        "platforms": r.get("platforms") or [],
+                        "prompt_tokens": None,
+                        "completion_tokens": None,
+                        "total_tokens": None,
+                        "cost_usd": None,
+                        "cost_is_actual": False,
+                        "latency_ms": r.get("duration_ms") or 0,
+                        "status": "success" if r.get("status") in ("success", "partial_success") else "failed",
+                        "fallback_used": False,
+                        "error_category": r.get("error_category"),
+                        "created_at": r.get("created_at"),
+                    }
+                )
+        except Exception as exc:
+            logger.debug("Historical generation_usage fallback skipped: %s", type(exc).__name__)
+
+        return ai_rows
 
     def _fetch_all_auth_users(self) -> list[Any]:
         if not self.supabase_service.check_configured():
@@ -129,6 +195,8 @@ class AdminService:
             else None
         )
 
+        usd_to_inr_rate, rate_source = self._get_usd_to_inr_rate()
+
         return {
             "range": range_key,
             "start_date": start_dt.isoformat(),
@@ -151,13 +219,14 @@ class AdminService:
             "costs": {
                 "total_ai_expenditure_usd": round(total_cost_usd, 6) if total_cost_usd is not None else None,
                 "total_ai_expenditure_inr": (
-                    round(total_cost_usd * self.settings.USD_TO_INR_RATE, 2)
+                    round(total_cost_usd * usd_to_inr_rate, 2)
                     if total_cost_usd is not None
                     else None
                 ),
                 "avg_cost_per_success_usd": round(avg_cost_usd, 6) if avg_cost_usd is not None else None,
                 "cost_available": total_cost_usd is not None,
-                "usd_to_inr_rate": self.settings.USD_TO_INR_RATE,
+                "usd_to_inr_rate": usd_to_inr_rate,
+                "rate_source": rate_source,
             },
             "active_model": self.settings.OPENROUTER_MODEL,
             "backup_model": self.settings.BACKUP_MODEL,
@@ -263,6 +332,8 @@ class AdminService:
             else None
         )
 
+        usd_to_inr_rate, rate_source = self._get_usd_to_inr_rate()
+
         return {
             "range": range_key,
             "total_requests": total_requests,
@@ -270,12 +341,13 @@ class AdminService:
             "cost_available": has_actual_cost,
             "total_cost_usd": round(float(total_cost), 6) if has_actual_cost else None,
             "total_cost_inr": (
-                round(float(total_cost) * self.settings.USD_TO_INR_RATE, 2)
+                round(float(total_cost) * usd_to_inr_rate, 2)
                 if has_actual_cost
                 else None
             ),
             "avg_cost_per_request_usd": round(avg_cost, 6) if avg_cost is not None else None,
-            "usd_to_inr_rate": self.settings.USD_TO_INR_RATE,
+            "usd_to_inr_rate": usd_to_inr_rate,
+            "rate_source": rate_source,
             "cost_by_model": [
                 {"model": k, "cost_usd": round(float(v), 6)} for k, v in by_model.items()
             ],

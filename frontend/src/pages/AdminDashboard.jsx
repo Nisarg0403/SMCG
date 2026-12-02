@@ -607,8 +607,11 @@ export default function AdminDashboard() {
               <p className="font-mono text-white">{overview.backup_model}</p>
             </div>
             <div className="rounded-xl bg-surface-elevated p-4 border border-surface-border space-y-1">
-              <p className="text-zinc-400">INR Conversion Assumption</p>
-              <p className="text-white">1 USD = ₹{overview.costs.usd_to_inr_rate} (configured via USD_TO_INR_RATE)</p>
+              <p className="text-zinc-400">USD to INR Exchange Rate</p>
+              <p className="text-white">
+                1 USD = ₹{overview.costs.usd_to_inr_rate}{" "}
+                ({overview.costs.rate_source === "live" ? "live exchange rate" : "configured fallback"})
+              </p>
             </div>
             <div className="rounded-xl bg-surface-elevated p-4 border border-surface-border space-y-1">
               <p className="text-zinc-400">PostHog Backend Integration</p>
