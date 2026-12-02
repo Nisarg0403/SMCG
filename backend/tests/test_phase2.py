@@ -304,6 +304,7 @@ def test_auth_service_accepts_typeddict_claims_response():
 def test_auth_service_rejects_expired_or_invalid_token():
     mock_client = MagicMock()
     mock_client.auth.get_claims.side_effect = ValueError("JWT expired")
+    mock_client.auth.get_user.side_effect = ValueError("JWT expired")
     auth_svc = SupabaseAuthService(
         settings=Settings(SUPABASE_URL="https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY="pk"),
         client=mock_client,
