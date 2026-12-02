@@ -46,6 +46,13 @@ class Settings(BaseSettings):
     RESEND_API_KEY: str = ""
     RESEND_FROM_EMAIL: str = ""
 
+    # Admin & Analytics (Backend Only)
+    ADMIN_EMAILS: str = "nisargvakharia92@gmail.com"
+    USD_TO_INR_RATE: float = 84.0
+    POSTHOG_PERSONAL_API_KEY: str = ""
+    POSTHOG_PROJECT_ID: str = ""
+    POSTHOG_HOST: str = "https://us.posthog.com"
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
@@ -76,6 +83,14 @@ class Settings(BaseSettings):
     @property
     def max_video_size_bytes(self) -> int:
         return self.effective_video_max_mb * 1024 * 1024
+
+    @property
+    def admin_emails_list(self) -> set[str]:
+        return {
+            email.strip().lower()
+            for email in self.ADMIN_EMAILS.split(",")
+            if email.strip()
+        }
 
 
 @lru_cache

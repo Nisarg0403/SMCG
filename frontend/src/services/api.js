@@ -240,3 +240,103 @@ export async function checkHealth() {
   const response = await apiClient.get("/api/health");
   return response.data;
 }
+
+// ------------------------------------------------------------------
+// Admin API Helpers (Protected by Backend Admin JWT Check)
+// ------------------------------------------------------------------
+export async function checkAdminStatus(accessToken) {
+  try {
+    const response = await apiClient.get("/api/admin/me", {
+      headers: authHeaders(accessToken),
+    });
+    return Boolean(response.data?.is_admin);
+  } catch {
+    return false;
+  }
+}
+
+export async function fetchAdminOverview({ range = "7d", startDate, endDate }, accessToken) {
+  const params = { range };
+  if (range === "custom" && startDate && endDate) {
+    params.start_date = startDate;
+    params.end_date = endDate;
+  }
+  const response = await apiClient.get("/api/admin/overview", {
+    params,
+    headers: authHeaders(accessToken),
+  });
+  return response.data;
+}
+
+export async function fetchAdminAnalytics({ range = "7d", startDate, endDate }, accessToken) {
+  const params = { range };
+  if (range === "custom" && startDate && endDate) {
+    params.start_date = startDate;
+    params.end_date = endDate;
+  }
+  const response = await apiClient.get("/api/admin/analytics", {
+    params,
+    headers: authHeaders(accessToken),
+  });
+  return response.data;
+}
+
+export async function fetchAdminUsers({ page = 1, pageSize = 20, search = "" }, accessToken) {
+  const params = { page, page_size: pageSize };
+  if (search) params.search = search;
+  const response = await apiClient.get("/api/admin/users", {
+    params,
+    headers: authHeaders(accessToken),
+  });
+  return response.data;
+}
+
+export async function fetchAdminAIUsage({ range = "7d", startDate, endDate }, accessToken) {
+  const params = { range };
+  if (range === "custom" && startDate && endDate) {
+    params.start_date = startDate;
+    params.end_date = endDate;
+  }
+  const response = await apiClient.get("/api/admin/ai-usage", {
+    params,
+    headers: authHeaders(accessToken),
+  });
+  return response.data;
+}
+
+export async function fetchAdminModelPerformance({ range = "7d", startDate, endDate }, accessToken) {
+  const params = { range };
+  if (range === "custom" && startDate && endDate) {
+    params.start_date = startDate;
+    params.end_date = endDate;
+  }
+  const response = await apiClient.get("/api/admin/model-performance", {
+    params,
+    headers: authHeaders(accessToken),
+  });
+  return response.data;
+}
+
+export async function fetchAdminSystemHealth(accessToken) {
+  const response = await apiClient.get("/api/admin/system-health", {
+    headers: authHeaders(accessToken),
+  });
+  return response.data;
+}
+
+export async function fetchAdminActivityLogs(
+  { range = "7d", startDate, endDate, status = "", page = 1, pageSize = 25 },
+  accessToken
+) {
+  const params = { range, page, page_size: pageSize };
+  if (range === "custom" && startDate && endDate) {
+    params.start_date = startDate;
+    params.end_date = endDate;
+  }
+  if (status) params.status = status;
+  const response = await apiClient.get("/api/admin/activity-logs", {
+    params,
+    headers: authHeaders(accessToken),
+  });
+  return response.data;
+}

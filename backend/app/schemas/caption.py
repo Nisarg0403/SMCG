@@ -1,5 +1,5 @@
 from enum import Enum
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 
@@ -115,6 +115,7 @@ class PlatformResult(BaseModel):
     captions: list[CaptionItem] = Field(default_factory=list)
     error: Optional[str] = None
     model_used: Optional[str] = None
+    attempts: list[dict[str, Any]] = Field(default_factory=list, exclude=True)
 
 
 class GenerateCaptionsResponse(BaseModel):

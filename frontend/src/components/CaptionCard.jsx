@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Check, Copy, Hash, Heart, RefreshCw } from "lucide-react";
+import { trackEvent } from "../services/analytics";
 
 export default function CaptionCard({
   index,
@@ -26,6 +27,7 @@ export default function CaptionCard({
   const handleCopy = async (type, text) => {
     try {
       await navigator.clipboard.writeText(text);
+      trackEvent("caption_copied", { platform, copy_type: type });
       setCopiedType(type);
       setTimeout(() => setCopiedType(null), 1800);
     } catch {

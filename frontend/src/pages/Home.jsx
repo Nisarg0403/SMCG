@@ -9,6 +9,7 @@ import PlatformSelector from "../components/PlatformSelector";
 import ResultTabs from "../components/ResultTabs";
 import VideoUploader from "../components/VideoUploader";
 import { useAuth } from "../context/AuthContext";
+import { trackEvent } from "../services/analytics";
 import {
   deleteFavorite,
   fetchPreferences,
@@ -207,11 +208,25 @@ export default function Home({ initialDescription = "", onRequireAuth }) {
     setSaveStatus("idle");
     setSaveError("");
 
+    trackEvent("generation_started", {
+      input_mode: inputMode,
+      platforms: selectedPlatforms,
+    });
+
     try {
       const data = await generateCaptions(buildRequestPayload(), accessToken);
       setResultsData(data);
+      trackEvent("generation_succeeded", {
+        input_mode: data.input_mode,
+        platforms: selectedPlatforms,
+        status: data.status,
+      });
     } catch (error) {
       setApiError(error.message || "Failed to generate captions.");
+      trackEvent("generation_failed", {
+        input_mode: inputMode,
+        platforms: selectedPlatforms,
+      });
     } finally {
       setIsGenerating(false);
     }
@@ -299,6 +314,7 @@ export default function Home({ initialDescription = "", onRequireAuth }) {
       );
       setSavedGenerationId(saved.id || null);
       setSaveStatus("saved");
+      trackEvent("caption_saved", { type: "generation", platforms: Object.keys(resultsData.results) });
     } catch (error) {
       setSaveStatus("idle");
       setSaveError(error.message || "Failed to save generation.");
@@ -334,6 +350,7 @@ export default function Home({ initialDescription = "", onRequireAuth }) {
           accessToken
         );
         setFavoriteMap((prev) => ({ ...prev, [key]: saved.id }));
+        trackEvent("caption_saved", { type: "favorite", platform });
       }
     } catch (error) {
       setSaveError(error.message || "Failed to update favorite.");

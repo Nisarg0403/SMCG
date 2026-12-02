@@ -2,6 +2,7 @@ import asyncio
 import base64
 import logging
 import re
+import time
 from typing import Any, Callable, Optional
 
 import httpx
@@ -212,17 +213,61 @@ class OpenRouterCaptionService:
 
         return [{"role": "user", "content": content}]
 
+    def _extract_usage_metadata(self, response: Any) -> dict[str, Any]:
+        """Extract actual OpenRouter token counts, cost, provider, and generation ID."""
+        generation_id = getattr(response, "id", None)
+        provider = getattr(response, "provider", None)
+        if not provider and hasattr(response, "model_extra") and isinstance(response.model_extra, dict):
+            provider = response.model_extra.get("provider")
+
+        usage = getattr(response, "usage", None)
+        prompt_tokens = None
+        completion_tokens = None
+        total_tokens = None
+        cost_usd = None
+        cost_is_actual = False
+
+        if usage is not None:
+            prompt_tokens = getattr(usage, "prompt_tokens", None)
+            completion_tokens = getattr(usage, "completion_tokens", None)
+            total_tokens = getattr(usage, "total_tokens", None)
+            raw_cost = getattr(usage, "cost", None)
+            if raw_cost is None and hasattr(usage, "model_extra") and isinstance(usage.model_extra, dict):
+                raw_cost = usage.model_extra.get("cost")
+            if raw_cost is None and isinstance(usage, dict):
+                prompt_tokens = usage.get("prompt_tokens")
+                completion_tokens = usage.get("completion_tokens")
+                total_tokens = usage.get("total_tokens")
+                raw_cost = usage.get("cost")
+            if raw_cost is not None:
+                try:
+                    cost_usd = float(raw_cost)
+                    cost_is_actual = True
+                except (TypeError, ValueError):
+                    cost_usd = None
+
+        return {
+            "generation_id": str(generation_id) if generation_id else None,
+            "provider": str(provider) if provider else "openrouter",
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+            "total_tokens": total_tokens,
+            "cost_usd": cost_usd,
+            "cost_is_actual": cost_is_actual,
+        }
+
     def _call_openrouter_sync(
         self,
         model: str,
         messages: list[dict[str, Any]],
-    ) -> PlatformCaptionsResponse:
+    ) -> tuple[PlatformCaptionsResponse, dict[str, Any]]:
         client = self._get_client()
         response = client.chat.completions.create(
             model=model,
             messages=messages,
             response_format=_build_response_format(),
             temperature=0.75,
+            extra_body={"usage": {"include": True}},
         )
 
         choices = getattr(response, "choices", None) or []
@@ -234,7 +279,9 @@ class OpenRouterCaptionService:
             raise ValueError("Empty message content returned from OpenRouter.")
 
         json_text = _extract_json_text(raw_content)
-        return PlatformCaptionsResponse.model_validate_json(json_text)
+        validated = PlatformCaptionsResponse.model_validate_json(json_text)
+        usage_meta = self._extract_usage_metadata(response)
+        return validated, usage_meta
 
     def _call_openrouter_native_video_sync(
         self,
@@ -327,9 +374,11 @@ class OpenRouterCaptionService:
         candidate_models = self._get_candidate_models(has_media=has_media)
         max_attempts_per_model = max(1, 1 + self.settings.LLM_MAX_RETRIES)
         last_error_msg = "Failed to generate captions."
+        attempts_log: list[dict[str, Any]] = []
 
         for model_idx, model_name in enumerate(candidate_models):
-            if model_idx > 0:
+            is_fallback = model_idx > 0
+            if is_fallback:
                 logger.info(
                     "Switching to backup model '%s' for platform=%s",
                     model_name,
@@ -337,10 +386,23 @@ class OpenRouterCaptionService:
                 )
 
             for attempt in range(1, max_attempts_per_model + 1):
+                call_start = time.monotonic()
                 try:
-                    validated: PlatformCaptionsResponse = await asyncio.wait_for(
+                    validated, usage_meta = await asyncio.wait_for(
                         asyncio.to_thread(self._call_openrouter_sync, model_name, messages),
                         timeout=self.settings.LLM_TIMEOUT_SECONDS,
+                    )
+                    latency_ms = int((time.monotonic() - call_start) * 1000)
+                    attempts_log.append(
+                        {
+                            "platform": platform.value,
+                            "model_name": model_name,
+                            "latency_ms": latency_ms,
+                            "status": "success",
+                            "fallback_used": is_fallback,
+                            "error_category": None,
+                            **usage_meta,
+                        }
                     )
                     return PlatformResult(
                         platform=platform,
@@ -348,8 +410,21 @@ class OpenRouterCaptionService:
                         captions=validated.captions,
                         error=None,
                         model_used=model_name,
+                        attempts=attempts_log,
                     )
                 except (asyncio.TimeoutError, APITimeoutError):
+                    latency_ms = int((time.monotonic() - call_start) * 1000)
+                    attempts_log.append(
+                        {
+                            "platform": platform.value,
+                            "model_name": model_name,
+                            "provider": "openrouter",
+                            "latency_ms": latency_ms,
+                            "status": "failed",
+                            "fallback_used": is_fallback,
+                            "error_category": "timeout",
+                        }
+                    )
                     logger.warning(
                         "OpenRouter timed out for model=%s platform=%s (attempt %d/%d)",
                         model_name,
@@ -366,16 +441,40 @@ class OpenRouterCaptionService:
                         status="failed",
                         captions=[],
                         error=str(exc),
+                        attempts=attempts_log,
                     )
                 except AuthenticationError:
+                    attempts_log.append(
+                        {
+                            "platform": platform.value,
+                            "model_name": model_name,
+                            "provider": "openrouter",
+                            "latency_ms": int((time.monotonic() - call_start) * 1000),
+                            "status": "failed",
+                            "fallback_used": is_fallback,
+                            "error_category": "auth_error",
+                        }
+                    )
                     logger.error("OpenRouter authentication failed.")
                     return PlatformResult(
                         platform=platform,
                         status="failed",
                         captions=[],
                         error="AI service authentication failed. Please check server configuration.",
+                        attempts=attempts_log,
                     )
                 except RateLimitError:
+                    attempts_log.append(
+                        {
+                            "platform": platform.value,
+                            "model_name": model_name,
+                            "provider": "openrouter",
+                            "latency_ms": int((time.monotonic() - call_start) * 1000),
+                            "status": "failed",
+                            "fallback_used": is_fallback,
+                            "error_category": "rate_limit",
+                        }
+                    )
                     logger.warning(
                         "OpenRouter rate limit reached for model=%s platform=%s",
                         model_name,
@@ -385,6 +484,17 @@ class OpenRouterCaptionService:
                     break
                 except APIStatusError as exc:
                     status_code = getattr(exc, "status_code", None)
+                    attempts_log.append(
+                        {
+                            "platform": platform.value,
+                            "model_name": model_name,
+                            "provider": "openrouter",
+                            "latency_ms": int((time.monotonic() - call_start) * 1000),
+                            "status": "failed",
+                            "fallback_used": is_fallback,
+                            "error_category": f"api_status_{status_code}",
+                        }
+                    )
                     logger.warning(
                         "OpenRouter API error for model=%s platform=%s status=%s (attempt %d/%d)",
                         model_name,
@@ -397,6 +507,17 @@ class OpenRouterCaptionService:
                     if status_code in (400, 404):
                         break
                 except APIConnectionError:
+                    attempts_log.append(
+                        {
+                            "platform": platform.value,
+                            "model_name": model_name,
+                            "provider": "openrouter",
+                            "latency_ms": int((time.monotonic() - call_start) * 1000),
+                            "status": "failed",
+                            "fallback_used": is_fallback,
+                            "error_category": "connection_error",
+                        }
+                    )
                     logger.warning(
                         "OpenRouter connection error for model=%s platform=%s (attempt %d/%d)",
                         model_name,
@@ -406,6 +527,17 @@ class OpenRouterCaptionService:
                     )
                     last_error_msg = "Unable to connect to the AI service. Please try again."
                 except (ValidationError, ValueError) as exc:
+                    attempts_log.append(
+                        {
+                            "platform": platform.value,
+                            "model_name": model_name,
+                            "provider": "openrouter",
+                            "latency_ms": int((time.monotonic() - call_start) * 1000),
+                            "status": "failed",
+                            "fallback_used": is_fallback,
+                            "error_category": "malformed_response",
+                        }
+                    )
                     logger.warning(
                         "Malformed AI response from model=%s platform=%s (attempt %d/%d): %s",
                         model_name,
@@ -416,6 +548,17 @@ class OpenRouterCaptionService:
                     )
                     last_error_msg = "AI returned an invalid response format. Please try again."
                 except Exception as exc:
+                    attempts_log.append(
+                        {
+                            "platform": platform.value,
+                            "model_name": model_name,
+                            "provider": "openrouter",
+                            "latency_ms": int((time.monotonic() - call_start) * 1000),
+                            "status": "failed",
+                            "fallback_used": is_fallback,
+                            "error_category": type(exc).__name__,
+                        }
+                    )
                     logger.exception(
                         "Unexpected error generating captions for model=%s platform=%s: %s",
                         model_name,
@@ -430,6 +573,7 @@ class OpenRouterCaptionService:
             status="failed",
             captions=[],
             error=last_error_msg,
+            attempts=attempts_log,
         )
 
     async def generate_platform_captions(

@@ -58,6 +58,7 @@ Migrations in [supabase/migrations/](file:///c:/Users/NISARG/SMCG_05_02/supabase
 1. [001_create_caption_generations.sql](file:///c:/Users/NISARG/SMCG_05_02/supabase/migrations/001_create_caption_generations.sql) — Initial `caption_generations` table with RLS.
 2. [002_phase2_auth_history_favorites_preferences.sql](file:///c:/Users/NISARG/SMCG_05_02/supabase/migrations/002_phase2_auth_history_favorites_preferences.sql) — Extends `caption_generations`, creates `saved_captions` and `user_preferences`, and enforces `auth.uid()` RLS policies for `SELECT`, `INSERT`, `UPDATE`, and `DELETE`.
 3. [003_phase3_usage_and_indexes.sql](file:///c:/Users/NISARG/SMCG_05_02/supabase/migrations/003_phase3_usage_and_indexes.sql) — Adds `generation_usage` for quota tracking and indexes on `saved_captions(generation_id)` and `saved_captions(platform)`.
+4. [004_admin_ai_usage_logs.sql](file:///c:/Users/NISARG/SMCG_05_02/supabase/migrations/004_admin_ai_usage_logs.sql) — Adds `ai_usage_logs` for per-attempt OpenRouter token & actual cost tracking with strict RLS.
 
 **Security Measures**:
 - `OPENROUTER_API_KEY` and `SUPABASE_SECRET_KEY` reside strictly on the backend.
@@ -84,6 +85,14 @@ Migrations in [supabase/migrations/](file:///c:/Users/NISARG/SMCG_05_02/supabase
 | `GET` / `PUT` | `/api/preferences` | Required | Get or update default personalization settings |
 | `GET` | `/api/usage` | Required | Daily generation usage and remaining quota |
 | `DELETE` | `/api/account` | Required | Delete user data and Supabase Auth account |
+| `GET` | `/api/admin/me` | Admin | Verify administrator authorization |
+| `GET` | `/api/admin/overview` | Admin | Date-filtered overview (visitors, users, generations, AI costs) |
+| `GET` | `/api/admin/analytics` | Admin | PostHog website & product funnel analytics |
+| `GET` | `/api/admin/users` | Admin | Paginated registered accounts & generation counts |
+| `GET` | `/api/admin/ai-usage` | Admin | OpenRouter actual cost breakdown by model, modality, platform |
+| `GET` | `/api/admin/model-performance` | Admin | Per-model latency, success/failure rate, fallbacks, tokens |
+| `GET` | `/api/admin/system-health` | Admin | Health, readiness, Supabase/OpenRouter/FFmpeg, 7d error counts |
+| `GET` | `/api/admin/activity-logs` | Admin | Paginated `ai_usage_logs` |
 
 ---
 

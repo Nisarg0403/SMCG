@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.routes.account import router as account_router
+from app.routes.admin import router as admin_router
 from app.routes.caption import router as caption_router
 from app.routes.email_hook import router as email_hook_router
 from app.routes.favorites import router as favorites_router
@@ -86,6 +87,7 @@ app.include_router(preferences_router)
 app.include_router(usage_router)
 app.include_router(account_router)
 app.include_router(email_hook_router)
+app.include_router(admin_router)
 
 
 @app.get("/api/health", tags=["Health"])

@@ -1,5 +1,6 @@
 import json
 import time
+import uuid
 from typing import Annotated, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
@@ -13,6 +14,7 @@ from app.schemas.caption import (
     PersonalizationSettings,
     PlatformEnum,
 )
+from app.services.ai_usage_service import AIUsageService
 from app.services.auth_service import AuthenticatedUser
 from app.services.image_service import ImageValidationError, validate_and_process_image
 from app.services.llm_service import OpenRouterCaptionService
@@ -30,6 +32,10 @@ def get_llm_service(settings: Settings = Depends(get_settings)) -> OpenRouterCap
 
 def get_usage_service(settings: Settings = Depends(get_settings)) -> UsageService:
     return UsageService(settings=settings)
+
+
+def get_ai_usage_service(settings: Settings = Depends(get_settings)) -> AIUsageService:
+    return AIUsageService(settings=settings)
 
 
 def _parse_platforms(raw_platforms: list[str]) -> list[PlatformEnum]:
@@ -87,6 +93,7 @@ async def generate_captions(
     settings: Settings = Depends(get_settings),
     llm_service: OpenRouterCaptionService = Depends(get_llm_service),
     usage_service: UsageService = Depends(get_usage_service),
+    ai_usage_service: AIUsageService = Depends(get_ai_usage_service),
     current_user: Optional[AuthenticatedUser] = Depends(get_optional_user),
 ) -> GenerateCaptionsResponse:
     """Generate 3 unique captions and hashtags per selected platform from text, image, or video."""
@@ -197,6 +204,17 @@ async def generate_captions(
         )
 
     duration_ms = int((time.monotonic() - started_at) * 1000)
+    req_corr_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())[:12]
+    all_attempts = []
+    for r in results.values():
+        all_attempts.extend(getattr(r, "attempts", []) or [])
+    ai_usage_service.log_attempts(
+        request_id=req_corr_id,
+        user_id=user_id,
+        input_type=input_mode.value,
+        attempts=all_attempts,
+    )
+
     success_count = sum(1 for r in results.values() if r.status == "success")
     if success_count == 0:
         first_error = next(

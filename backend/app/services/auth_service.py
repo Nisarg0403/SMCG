@@ -15,6 +15,7 @@ class AuthenticatedUser:
     user_id: str
     email: Optional[str]
     access_token: str
+    app_role: Optional[str] = None
 
 
 def _extract_claims_dict(claims_response: Any) -> Optional[dict[str, Any]]:
@@ -81,10 +82,12 @@ class SupabaseAuthService:
             claims_response = client.auth.get_claims(jwt=clean_token)
             claims = _extract_claims_dict(claims_response)
             if claims and claims.get("sub"):
+                app_meta = claims.get("app_metadata") or {}
                 return AuthenticatedUser(
                     user_id=str(claims["sub"]),
                     email=claims.get("email"),
                     access_token=clean_token,
+                    app_role=app_meta.get("role") if isinstance(app_meta, dict) else None,
                 )
         except Exception as exc:
             logger.warning("Supabase get_claims failed (%s); trying get_user fallback.", type(exc).__name__)
@@ -95,10 +98,12 @@ class SupabaseAuthService:
             user_obj = getattr(user_response, "user", None)
             user_id = getattr(user_obj, "id", None)
             if user_id:
+                app_meta = getattr(user_obj, "app_metadata", None) or {}
                 return AuthenticatedUser(
                     user_id=str(user_id),
                     email=getattr(user_obj, "email", None),
                     access_token=clean_token,
+                    app_role=app_meta.get("role") if isinstance(app_meta, dict) else None,
                 )
         except Exception as exc:
             logger.warning("Supabase get_user verification failed: %s", type(exc).__name__)

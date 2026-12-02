@@ -1,4 +1,9 @@
 import { createContext, useContext, useEffect, useState } from "react";
+import {
+  identifyAnalyticsUser,
+  resetAnalyticsUser,
+  trackEvent,
+} from "../services/analytics";
 import { isSupabaseConfigured, supabase } from "../services/supabaseClient";
 
 const AuthContext = createContext(null);
@@ -41,6 +46,7 @@ export function AuthProvider({ children }) {
       },
     });
     if (error) throw error;
+    trackEvent("user_signed_up");
     return data;
   };
 
@@ -51,6 +57,8 @@ export function AuthProvider({ children }) {
       password,
     });
     if (error) throw error;
+    if (data?.user?.id) identifyAnalyticsUser(data.user.id);
+    trackEvent("user_logged_in");
     return data;
   };
 
@@ -58,6 +66,7 @@ export function AuthProvider({ children }) {
     if (!supabase) return;
     const { error } = await supabase.auth.signOut();
     if (error) throw error;
+    resetAnalyticsUser();
   };
 
   const resetPassword = async (email) => {

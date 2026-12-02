@@ -38,3 +38,25 @@ def get_optional_user(
         return auth_service.verify_access_token(credentials.credentials)
     except HTTPException:
         return None
+
+
+def is_user_admin(user: AuthenticatedUser, settings: Settings) -> bool:
+    """Server-side admin check using verified JWT app_metadata.role or server allowlist."""
+    if user.app_role == "admin":
+        return True
+    if user.email and user.email.strip().lower() in settings.admin_emails_list:
+        return True
+    return False
+
+
+def get_current_admin(
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+) -> AuthenticatedUser:
+    """Strict FastAPI dependency requiring verified administrator authorization."""
+    if not is_user_admin(current_user, settings):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Administrator access required.",
+        )
+    return current_user

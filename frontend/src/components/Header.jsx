@@ -7,6 +7,7 @@ import {
   LogOut,
   Menu,
   Settings,
+  ShieldCheck,
   Sparkles,
   User,
   X,
@@ -21,7 +22,7 @@ const NAV_ITEMS = [
   { id: "settings", label: "Account Settings", icon: Settings },
 ];
 
-export default function Header({ currentPage, onNavigate }) {
+export default function Header({ currentPage, onNavigate, isAdmin = false }) {
   const { user, signOut } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -72,6 +73,20 @@ export default function Header({ currentPage, onNavigate }) {
               </button>
             );
           })}
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => handleNav("admin")}
+              className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium transition-colors ${
+                currentPage === "admin"
+                  ? "bg-amber-500/15 text-amber-200 border border-amber-500/30"
+                  : "text-amber-300/80 hover:text-amber-200 hover:bg-surface-card"
+              }`}
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>Admin</span>
+            </button>
+          )}
         </nav>
 
         {/* User / Auth Controls */}
@@ -140,6 +155,16 @@ export default function Header({ currentPage, onNavigate }) {
               </button>
             );
           })}
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => handleNav("admin")}
+              className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium text-amber-300 hover:bg-surface-card"
+            >
+              <ShieldCheck className="w-4 h-4" />
+              <span>Admin Dashboard</span>
+            </button>
+          )}
           <div className="pt-2 border-t border-surface-border">
             {user ? (
               <div className="flex items-center justify-between gap-2 px-2 py-1">
